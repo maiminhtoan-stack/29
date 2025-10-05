@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Heart</title>
+  <style>
+    html,body{height:100%;margin:0;background:#000;overflow:hidden;font-family:Inter,system-ui,Arial;}
+    #overlayTitle{
+      position:absolute;left:50%;transform:translateX(-50%);top:24px;
+      text-align:center;color:#ffb6f2;z-index:20;font-size:22px;text-shadow:0 0 18px #ff66cc;
+    }
+    canvas{display:block;}
+    /* floating messages */
+    .floating {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      color: #ffb6f2;
+      font-size:18px;
+      text-shadow: 0 0 10px #ff66cc;
+      pointer-events:none;
+      z-index:15;
+      opacity:0;
+      animation: floatUp 3.8s ease-in-out forwards;
+    }
+    @keyframes floatUp {
+      0% { transform: translate(-50%, 30px) scale(0.95); opacity: 0; }
+      15% { opacity: 1; transform: translate(-50%, 0px) scale(1); }
+      70% { opacity: 1; transform: translate(-50%, -80px) scale(1.02); }
+      100% { opacity: 0; transform: translate(-50%, -140px) scale(1.05); }
+    }
+  </style>
+</head>
+<body>
+  <div id="overlayTitle">Chúc em trung thu vui vẻ 💖<br/>Iu em nhìu nhìu nhaa 💕</div>
+
+  <!-- three.js r128 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <script>
+  // --- helper: read URL param id and base64-decode to JSON ---
+  function getConfigFromUrl() {
+    const params = new URLSearchParams(location.search);
+    const id = params.get('id');
+    if (!id) return null;
+    try {
+      // base64 decode (handle URL-safe by replacing - _ if present)
+      const b64 = id.replace(/-/g,'+').replace(/_/g,'/').replace(/\s/g,'');
+      // pad
+      const pad = b64.length % 4;
+      const padded = pad ? b64 + '='.repeat(4 - pad) : b64;
+      const jsonStr = decodeURIComponent(escape(atob(padded)));
+      return JSON.parse(jsonStr);
+    } catch (e) {
+      console.warn('Failed decode id param', e);
+      return null;
+    }
+  }
+
+  const cfg = getConfigFromUrl() || { messages:["Chúc em luôn hạnh phúc 💞"], images:[], heartColor:"#ff9090", music:"" };
+
+  // --- Setup 3D scene ---
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 1000);
+  const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:false });
+  renderer.setSize(innerWidth, innerHeight);
+  document.body.appendChild(renderer.domElement);
+
+  // stars background
+  const stars = new THREE.Group();
+  scene.add(stars);
+  for (let i=0;i<220;i++){
+    const s = new THREE.Mesh(
+      new THREE.SphereGeometry(Math.random()*0.045,8,8),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, opacity: 0.9, transparent:true })
+    );
+    s.position.set((Math.random()-0.5)*120, Math.random()*60 - 10, (Math.random()-0.5)*120);
+    stars.add(s);
+  }
+
+  // fireworks container
+  const fireworks = [];
+  function spawnFirework(){
+    const group = new THREE.Group();
+    const col = new THREE.Color(0xffffff);
+    const count = 90;
+    for (let i=0;i<count;i++){
+      const p = new THREE.Mesh(new THREE.SphereGeometry(0.075,8,8), new THREE.MeshBasicMaterial({ color:col }));
+      const theta = Math.random()*Math.PI*2;
+      const phi = Math.acos(2*Math.random()-1);
+      p.userData.velocity = new THREE.Vector3(
+        Math.sin(phi)*Math.cos(theta),
+        Math.cos(phi),
+        Math.sin(phi)*Math.sin(theta)
+      ).multiplyScalar(Math.random()*0.6 + 0.2);
+      group.add(p);
+    }
+    group.position.set((Math.random()-0.5)*30, Math.random()*10 + 2, (Math.random()-0.5)*30);
+    fireworks.push(group);
+    scene.add(group);
+  }
+
+  // heart (as particle cloud)
+  let heartPoints = null;
+  let heartShown = false;
+
+  function createHeart(colorHex){
+    const pts = [];
+    for (let i=0;i<1800;i++){
+      const t = Math.random()*Math.PI*2;
+      const x = 16*Math.pow(Math.sin(t),3);
+      const y = 13*Math.cos(t) - 5*Math.cos(2*t) - 2*Math.cos(3*t) - Math.cos(4*t);
+      const z = (Math.random()-0.5)*3.6;
+      pts.push(new THREE.Vector3(x,y,z));
+    }
+    const geom = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = new THREE.PointsMaterial({ color: colorHex || 0xff9090, size:0.12, transparent:true, opacity:0.95 });
+    const points = new THREE.Points(geom, mat);
+    points.scale.set(0.5,0.5,0.5);
+    scene.add(points);
+    heartPoints = points;
+    heartShown = true;
+  }
+
+  camera.position.z = 28;
+  let start = Date.now();
+
+  function animate(){
+    requestAnimationFrame(animate);
+    const elapsed = (Date.now()-start)/1000;
+    stars.rotation.y += 0.0006;
+
+    // fireworks phase for first ~5.5s
+    if (elapsed < 5.5) {
+      if (Math.random() < 0.06) spawnFirework();
+      fireworks.forEach((fw, idx) => {
+        fw.children.forEach(p => {
+          p.position.addScaledVector(p.userData.velocity, 1);
+          p.material.opacity = Math.max(0, (p.material.opacity || 1) - 0.009);
+        });
+        // cleanup faded groups
+        if (fw.children.length && fw.children.every(c => c.material.opacity <= 0.01)) {
+          scene.remove(fw);
+          fireworks.splice(idx,1);
+        }
+      });
+    } else {
+      if (!heartShown) createHeart(cfg.heartColor || '#ff9090');
+      if (heartPoints){
+        heartPoints.rotation.y += 0.008;
+        heartPoints.rotation.x += 0.004;
+        const s = 0.5 + Math.sin(elapsed*2)*0.02;
+        heartPoints.scale.set(s,s,s);
+      }
+    }
+
+    renderer.render(scene, camera);
+  }
+  animate();
+
+  // responsive
+  window.addEventListener('resize', () => {
+    camera.aspect = innerWidth/innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+  });
+
+  // --- floating messages from under the heart ---
+  const msgs = Array.isArray(cfg.messages) && cfg.messages.length ? cfg.messages : ["Chúc em luôn cười thật tươi 💞"];
+  function createFloatingMessage(text){
+    const d = document.createElement('div');
+    d.className = 'floating';
+    d.textContent = text;
+    // place roughly under heart in vertical screen coordinate
+    // heart is centered at scene origin; map that to screen center
+    d.style.bottom = (innerHeight*0.36) + 'px'; // push up a bit so it appears near heart base
+    document.body.appendChild(d);
+    // remove after animation
+    setTimeout(()=>{ d.remove(); }, 3900);
+  }
+
+  // start floating messages after heart appears
+  setTimeout(() => {
+    createFloatingMessage(msgs[Math.floor(Math.random()*msgs.length)]);
+    const iv = setInterval(() => {
+      createFloatingMessage(msgs[Math.floor(Math.random()*msgs.length)]);
+    }, 2600);
+    // safety: stop after long time if desired (optional)
+  }, 6200);
+
+  // optional: if there's music url in cfg.music, play it
+  if (cfg.music && cfg.music.trim()){
+    try {
+      const audio = new Audio(cfg.music);
+      audio.loop = true;
+      audio.volume = 0.6;
+      audio.play().catch(()=>{/* autoplay may be blocked; user interaction required */});
+    } catch(e){console.warn('music error', e);}
+  }
+
+  // expose config to console for debugging
+  console.log('MyHeart config:', cfg);
+  </script>
+</body>
+</html>
